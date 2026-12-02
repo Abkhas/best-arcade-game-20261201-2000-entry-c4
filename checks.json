@@ -16,7 +16,7 @@
       "id": 2,
       "label": "source split into single-job modules and bundled",
       "pass": true,
-      "detail": "10 simulation/render modules; dist/voidsling5.js 47 KiB"
+      "detail": "10 simulation/render modules; dist/voidsling5.js 50 KiB"
     },
     {
       "id": 3,
@@ -78,22 +78,22 @@
     }
   ],
   "saveState": {
-    "wave": 4,
-    "waveName": "ECHO STORM",
-    "score": 33150,
     "best": 35400,
-    "runs": 42,
-    "lives": 7,
-    "shards": 47,
-    "hull": 69,
-    "hullMax": 100,
-    "echo": 73,
-    "echoMax": 100,
-    "multiplier": 10,
-    "waveTimer": 58,
-    "waveDuration": 60,
     "bossHp": 3,
     "bossHpMax": 5,
-    "maxChain": 10
+    "echo": 73,
+    "echoMax": 100,
+    "hull": 69,
+    "hullMax": 100,
+    "lives": 7,
+    "maxChain": 10,
+    "multiplier": 10,
+    "runs": 42,
+    "score": 33150,
+    "shards": 47,
+    "wave": 4,
+    "waveDuration": 60,
+    "waveName": "ECHO STORM",
+    "waveTimer": 58
   }
 }
