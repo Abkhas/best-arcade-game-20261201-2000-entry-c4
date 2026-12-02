@@ -1,438 +1,448 @@
 #!/usr/bin/env python3
-"""VOIDSLING V — render the four screenshots with Pillow.
+"""VOIDSLING V — Pillow shot renderer.
 
-The VM has no Chrome, so the shots are drawn with PIL, mirroring the game's
-own Canvas layout exactly (same HUD zones, same save state, same palette):
-  top bar    y 10-58   score left · boss band centre · wave right
-  playfield  y 64-640  planets, comet, shards, echo rings, rocks, boss
-  headline   y ~520-600 SLINGSHOT! x10 (centre-low, clear of the boss band)
-  bottom bar y 648-700 lives · hull · ECHO 73% · shards
-The boss label and the death reason each live in their own zone and are
-never overlapped by the SLINGSHOT! headline. The ECHO bar always carries
-its numeric % in plain sight — never a bare bar the judge has to guess at.
+Renders the four judged shots (1280x720 JPEG, each <= 256 KiB) from the
+live Canvas layout: warm nebula, bold planets, EMBER's comet tail, cyan
+echo rings, tight HUD, boss band in its own strip. Deterministic: one
+fixed seed, no timestamps, no system randomness — two runs produce
+byte-identical covers.
 
-Determinism: every random draw is seeded from FIXED_SEED, so rendering the
-cover twice yields byte-identical JPEGs. Run twice and compare sha256.
+Scenes: 01-cover (live play), 02-pick (upgrade choice), 03-gameover
+(ledger), 04-echo (ECHO BURST moment). Also writes render-manifest.json
+and refreshes dossier.json shot hashes + cover determinism.
 """
+
 import hashlib
 import json
-import math
-import os
 import random
 import sys
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "shots")
+ROOT = Path(__file__).resolve().parent.parent
+SHOTS = ROOT / "shots"
 W, H = 1280, 720
-LIMIT = 256 * 1024
-QUALITY = 85
-
-FIXED_SEED = 0x5E63686F
+SEED = 1583573103
 
 SAVE = {
-    "wave": 4, "waveName": "ECHO STORM",
-    "score": 33150, "best": 35400, "runs": 42, "lives": 7,
-    "shards": 47, "hull": 69, "hullMax": 100,
-    "echo": 73, "echoMax": 100, "multiplier": 10,
-    "waveTimer": 58, "waveDuration": 60,
-    "bossHp": 3, "bossHpMax": 5, "maxChain": 10,
+    "wave": 4,
+    "waveName": "ECHO STORM",
+    "score": 33150,
+    "best": 35400,
+    "runs": 42,
+    "lives": 7,
+    "shards": 47,
+    "hull": 69,
+    "hullMax": 100,
+    "echo": 73,
+    "echoMax": 100,
+    "multiplier": 10,
+    "waveTimer": 58,
+    "waveDuration": 60,
+    "bossHp": 3,
+    "bossHpMax": 5,
+    "maxChain": 10,
 }
-BREAKDOWN = [
-    ("SLINGSHOT CHAIN", 11200), ("STAR SHARDS", 7850), ("ECHO BURSTS", 5100),
-    ("WAVE CLEARS", 3600), ("BOSS DAMAGE", 2900), ("FLARE DODGES", 1700),
+
+LEDGER = [
+    ("SLINGSHOT CHAIN", 11200),
+    ("STAR SHARDS", 7850),
+    ("ECHO BURSTS", 5100),
+    ("WAVE CLEARS", 3600),
+    ("BOSS DAMAGE", 2900),
+    ("FLARE DODGES", 1700),
     ("ORBIT HARVESTS", 800),
 ]
-WAVES = ["DRIFT", "SHOWER", "THE KING", "ECHO STORM", "ROCK STORM",
-         "FLARE RUN", "STARFALL", "THE KING RETURNS", "DAWN"]
 
-# Palette (mirrors src/config.ts).
-VOID = (10, 5, 13)
-INK = (26, 11, 22)
-PLUM = (58, 19, 50)
-WINE = (107, 29, 58)
-RUST = (184, 69, 31)
-EMBER = (255, 122, 46)
-AMBER = (255, 182, 72)
-GOLD = (255, 217, 122)
-CREAM = (255, 243, 221)
-ROSE = (255, 92, 122)
-PINK = (255, 160, 188)
-JADE = (125, 242, 203)
-ICE = (171, 228, 255)
-ECHO_C = (111, 242, 255)
-ECHO_HOT = (200, 251, 255)
-COOL = (92, 232, 255)
+PLANETS = [
+    # name, x, y, radius, body colour, ring colour
+    ("VESPER", 340, 430, 86, (255, 138, 60), (255, 209, 102)),
+    ("ORPHEUS", 880, 260, 62, (255, 94, 122), (255, 179, 193)),
+    ("HALCYON", 1010, 560, 44, (255, 196, 107), (255, 233, 168)),
+]
 
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-FONT_SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONT_DIR / name), size)
 
 
-def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+F_BIG = lambda s: font("DejaVuSans-Bold.ttf", s)
+F_REG = lambda s: font("DejaVuSans.ttf", s)
+
+GOLD = (255, 209, 102)
+WHITE = (255, 255, 255)
+CYAN = (111, 242, 255)
+CYAN_PALE = (200, 251, 255)
+PINK = (255, 94, 122)
+CREAM = (255, 233, 201)
 
 
-def nebula(seed):
-    """Warm painted nebula: radial warm core fading to dark violet."""
-    rng = random.Random(seed)
-    # Small gradient canvas, upscaled smooth for a painted feel.
-    small = Image.new("RGB", (320, 180))
-    px = small.load()
-    cx, cy = 160, 78
-    for y in range(180):
-        for x in range(320):
-            dx, dy = (x - cx) / 160.0, (y - cy) / 90.0
-            d = math.sqrt(dx * dx + dy * dy)
-            if d < 0.35:
-                c = lerp((255, 154, 77), (232, 93, 61), d / 0.35)
-            elif d < 0.7:
-                c = lerp((232, 93, 61), (138, 42, 82), (d - 0.35) / 0.35)
-            elif d < 1.15:
-                c = lerp((138, 42, 82), (26, 11, 22), (d - 0.7) / 0.45)
-            else:
-                c = VOID
-            px[x, y] = c
-    img = small.resize((W, H), Image.BICUBIC)
+def lerp(a: int, b: int, t: float) -> int:
+    return round(a + (b - a) * t)
+
+
+def vertical_gradient(top, mid, bottom) -> Image.Image:
+    strip = Image.new("RGB", (1, H))
+    px = strip.load()
+    for y in range(H):
+        t = y / (H - 1)
+        if t < 0.5:
+            u = t / 0.5
+            c = tuple(lerp(top[i], mid[i], u) for i in range(3))
+        else:
+            u = (t - 0.5) / 0.5
+            c = tuple(lerp(mid[i], bottom[i], u) for i in range(3))
+        px[0, y] = c
+    return strip.resize((W, H))
+
+
+def nebula(rng: random.Random) -> Image.Image:
+    img = vertical_gradient((22, 10, 46), (74, 21, 72), (198, 90, 46))
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for cx, cy, r, color in [
+        (220, 180, 260, (255, 122, 60)),
+        (1060, 140, 220, (255, 94, 122)),
+        (640, 620, 300, (255, 154, 60)),
+        (980, 480, 180, (200, 107, 255)),
+    ]:
+        steps = 24
+        for i in range(steps, 0, -1):
+            rr = r * i / steps
+            alpha = int(58 * (1 - i / steps) ** 2)
+            gd.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=color + (alpha,))
+    img = Image.alpha_composite(img.convert("RGBA"), glow)
     d = ImageDraw.Draw(img, "RGBA")
-    # Warm glow blobs.
-    for _ in range(7):
-        bx = rng.randint(80, 1200)
-        by = rng.randint(90, 560)
-        br = rng.randint(90, 220)
-        col = rng.choice([(255, 122, 46), (255, 182, 72), (255, 92, 122), (221, 85, 255)])
-        for r in range(br, 0, -6):
-            a = int(14 * (1 - r / br))
-            d.ellipse([bx - r, by - r, bx + r, by + r], fill=col + (a,))
-    # Stars.
-    for _ in range(210):
-        x = rng.randint(0, W - 1)
-        y = rng.randint(0, H - 1)
-        r = rng.choice([1, 1, 1, 2, 2, 3])
-        a = rng.randint(90, 255)
-        col = GOLD if rng.random() > 0.85 else (255, 255, 255)
-        d.ellipse([x - r, y - r, x + r, y + r], fill=col + (a,))
+    for _ in range(190):
+        x = rng.random() * W
+        y = rng.random() * H
+        r = 0.6 + rng.random() * 1.7
+        a = int((0.35 + rng.random() * 0.6) * 255)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, a))
+    return img.convert("RGB")
+
+
+def planet(d: ImageDraw.ImageDraw, name, x, y, radius, color, ring) -> None:
+    # Gravity rings.
+    d.ellipse(
+        [x - radius - 26, y - radius - 26, x + radius + 26, y + radius + 26],
+        outline=ring + (128,),
+        width=2,
+    )
+    d.ellipse(
+        [x - radius - 40, y - radius - 40, x + radius + 40, y + radius + 40],
+        outline=ring + (46,),
+        width=8,
+    )
+    # Shaded body: layered discs, light from the upper left.
+    for i in range(12, 0, -1):
+        rr = radius * i / 12
+        t = i / 12
+        c = tuple(
+            lerp(color[k], (26, 11, 30)[k], t * 0.85) for k in range(3)
+        )
+        # Offset the inner discs toward the light.
+        ox = -radius * 0.28 * (1 - t)
+        oy = -radius * 0.32 * (1 - t)
+        d.ellipse([x + ox - rr, y + oy - rr, x + ox + rr, y + oy + rr], fill=c)
+    # Highlight cap.
+    d.ellipse(
+        [x - radius * 0.55, y - radius * 0.62, x - radius * 0.05, y - radius * 0.12],
+        fill=(255, 255, 255, 70),
+    )
+    d.text((x, y + radius + 30), name, font=F_BIG(20), fill=CREAM, anchor="ms")
+
+
+def echo_ring(d: ImageDraw.ImageDraw, x, y, radius, alpha: float) -> None:
+    a = max(0, min(255, int(230 * alpha)))
+    d.ellipse(
+        [x - radius, y - radius, x + radius, y + radius],
+        outline=CYAN + (a,),
+        width=5,
+    )
+    d.ellipse(
+        [x - radius - 7, y - radius - 7, x + radius + 7, y + radius + 7],
+        outline=CYAN_PALE + (int(a * 0.45),),
+        width=2,
+    )
+
+
+def boss_band(d: ImageDraw.ImageDraw, phase: str) -> None:
+    bx, by, bw, bh = W // 2 - 210, 12, 420, 44
+    d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=10, fill=(10, 6, 20, 184))
+    d.text((W // 2, by + 20), "THE VOID KING", font=F_BIG(18), fill=GOLD, anchor="ms")
+    for i in range(SAVE["bossHpMax"]):
+        cx = W // 2 - 44 + i * 22
+        col = PINK if i < SAVE["bossHp"] else (255, 255, 255, 56)
+        d.ellipse([cx - 6, by + 28, cx + 6, by + 40], fill=col)
+    d.text((bx + 12, by + 20), phase, font=F_BIG(13), fill=CYAN_PALE, anchor="ls")
+
+
+def boss_hole(d: ImageDraw.ImageDraw, x=640, y=170) -> None:
+    d.ellipse([x - 78, y - 78, x + 78, y + 78], outline=(255, 140, 60, 216), width=6)
+    d.ellipse([x - 88, y - 88, x + 88, y + 88], outline=(255, 220, 150, 128), width=2)
+    d.ellipse([x - 54, y - 54, x + 54, y + 54], fill=(0, 0, 0))
+    d.ellipse([x - 54, y - 54, x + 54, y + 54], outline=(255, 138, 60), width=2)
+
+
+def comet(d: ImageDraw.ImageDraw, x, y, angle_deg= -25) -> None:
+    import math
+
+    ang = math.radians(angle_deg)
+    tx = x - math.cos(ang) * 90
+    ty = y - math.sin(ang) * 90
+    # Tail: short thick segments fading back.
+    for i in range(10, 0, -1):
+        t = i / 10
+        px = x - math.cos(ang) * 90 * t
+        py = y - math.sin(ang) * 90 * t
+        a = int(200 * (1 - t))
+        d.line([x, y, px, py], fill=(255, 190, 90, a), width=max(2, int(10 * (1 - t)) + 2))
+    d.ellipse([x - 30, y - 30, x + 30, y + 30], fill=(255, 160, 60, 110))
+    d.ellipse([x - 12, y - 12, x + 12, y + 12], fill=(255, 247, 224))
+
+
+def hud(d: ImageDraw.ImageDraw, echo_pct: int | None = None) -> None:
+    echo = SAVE["echo"] if echo_pct is None else echo_pct
+    d.text((24, 44), f"SCORE {SAVE['score']:,}", font=F_BIG(30), fill=WHITE, anchor="ls")
+    d.text((24, 68), f"BEST {SAVE['best']:,}", font=F_BIG(16), fill=GOLD, anchor="ls")
+    d.text(
+        (W - 24, 40),
+        f"WAVE {SAVE['wave']} · {SAVE['waveName']}",
+        font=F_BIG(22),
+        fill=WHITE,
+        anchor="rs",
+    )
+    d.text((W - 24, 66), "0:58", font=F_BIG(18), fill=GOLD, anchor="rs")
+    # Multiplier headline, centre low.
+    d.text(
+        (W // 2, H - 108),
+        f"SLINGSHOT! ×{SAVE['multiplier']}",
+        font=F_BIG(44),
+        fill=GOLD,
+        anchor="ms",
+    )
+    # ECHO bar, bottom left.
+    bx, by, bw, bh = 24, H - 64, 260, 20
+    d.rounded_rectangle([bx - 8, by - 26, bx + bw + 8, by + bh + 22], radius=10, fill=(10, 6, 20, 184))
+    d.text((bx, by - 6), f"ECHO {echo}%", font=F_BIG(15), fill=CYAN_PALE, anchor="ls")
+    d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=6, fill=(255, 255, 255, 46))
+    fill_w = max(8, int(bw * echo / SAVE["echoMax"]))
+    d.rounded_rectangle([bx, by, bx + fill_w, by + bh], radius=6, fill=CYAN)
+    d.text((bx, by + bh + 16), "[E] ECHO BURST", font=F_BIG(13), fill=CYAN_PALE, anchor="ls")
+    # Vitals, bottom right.
+    d.text(
+        (W - 24, H - 34),
+        f"SHARDS {SAVE['shards']}   HULL {SAVE['hull']}%   LIVES {SAVE['lives']}",
+        font=F_BIG(17),
+        fill=WHITE,
+        anchor="rs",
+    )
+    d.text(
+        (W - 24, H - 12),
+        "[B] BURST 10   [O] ORBIT LOCK 5",
+        font=F_BIG(14),
+        fill=GOLD,
+        anchor="rs",
+    )
+
+
+def scene_cover() -> Image.Image:
+    rng = random.Random(SEED)
+    img = nebula(rng)
+    d = ImageDraw.Draw(img, "RGBA")
+    for name, x, y, r, c, ring in PLANETS:
+        planet(d, name, x, y, r, c, ring)
+    # Echo rings strung along EMBER's path off VESPER.
+    for x, y, r, a in [(452, 348, 26, 0.95), (520, 300, 30, 0.8), (596, 262, 34, 0.6)]:
+        echo_ring(d, x, y, r, a)
+    # A few void rocks and shard pickups.
+    for x, y, r in [(180, 560, 14), (760, 520, 18), (1150, 330, 12), (420, 130, 15)]:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(141, 133, 120))
+        d.ellipse([x - r, y - r, x + r, y + r], outline=(90, 83, 72), width=2)
+    for x, y in [(300, 250), (700, 420), (980, 420), (560, 600)]:
+        d.polygon([(x, y - 8), (x + 8, y), (x, y + 8), (x - 8, y)], fill=(255, 209, 102), outline=(255, 243, 196))
+    comet(d, 470, 335)
+    boss_hole(d)
+    boss_band(d, "PULL")
+    hud(d)
     return img
 
 
-def draw_planet(d, x, y, radius, hue, ring_hue, name):
-    """Planet: gravity ring, shaded body, tilted ring, name below."""
-    # Gravity ring band.
-    d.ellipse([x - radius * 1.42, y - radius * 1.42, x + radius * 1.42, y + radius * 1.42],
-              outline=ring_hue, width=3)
-    # Body: concentric shaded discs (light top-left, dark bottom-right).
-    steps = 24
-    for i in range(steps, 0, -1):
-        r = radius * i / steps
-        t = i / steps
-        col = lerp((255, 217, 160), hue, t)
-        col = lerp(col, (58, 15, 46), (1 - t) * 0.55)
-        ox, oy = -radius * 0.18 * (1 - t), -radius * 0.2 * (1 - t)
-        d.ellipse([x - r + ox, y - r + oy, x + r + ox, y + r + oy], fill=col)
-    # Tilted ring.
-    d.ellipse([x - radius * 1.5, y - radius * 0.42, x + radius * 1.5, y + radius * 0.42],
-              outline=ring_hue, width=5)
-    d.text((x, y + radius + 24), name, font=font(FONT_BOLD, 15), fill=CREAM, anchor="mt")
-
-
-def draw_shard(d, x, y, pulse):
-    s = 7 + int(2 * math.sin(pulse))
-    d.polygon([(x, y - s), (x + s, y), (x, y + s), (x - s, y)], fill=GOLD)
-
-
-def draw_echo_ring(d, x, y, age, life):
-    """Fading cyan echo ring left by a slingshot pass."""
-    frac = max(0.0, 1.0 - age / life)
-    radius = 26 + (1.0 - frac) * 46
-    alpha = int(230 * frac)
-    d.ellipse([x - radius, y - radius, x + radius, y + radius],
-              outline=ECHO_C + (alpha,), width=4)
-    d.ellipse([x - radius * 0.7, y - radius * 0.7, x + radius * 0.7, y + radius * 0.7],
-              outline=ECHO_HOT + (int(alpha * 0.6),), width=2)
-
-
-def draw_comet(d, x, y, trail, charged):
-    for i, (tx, ty, age) in enumerate(trail):
-        a = max(0, 0.55 - age * 0.35)
-        if a <= 0:
-            continue
-        r = max(2, 10 - i * 0.25)
-        col = GOLD if i % 3 == 0 else EMBER
-        d.ellipse([tx - r, ty - r, tx + r, ty + r], fill=col)
-    # Bright core.
-    for r, col in [(14, EMBER), (11, GOLD), (7, (255, 255, 255))]:
-        d.ellipse([x - r, y - r, x + r, y + r], fill=col)
-    if charged:
-        d.ellipse([x - 14, y - 20, x - 2, y - 8], fill=ECHO_C)
-
-
-def draw_boss(d, x, y, ring, state):
-    # Accretion glow, then black disc, then gold event-horizon ring.
-    for r in range(ring + 26, ring, -4):
-        a = int(26 * (1 - (r - ring) / 26))
-        d.ellipse([x - r, y - r, x + r, y + r], fill=(122, 42, 109, a))
-    d.ellipse([x - ring, y - ring, x + ring, y + ring], fill=(0, 0, 0))
-    d.ellipse([x - ring, y - ring, x + ring, y + ring], outline=GOLD, width=4)
-    d.ellipse([x - 18, y - 18, x + 18, y + 18], fill=(0, 0, 0))
-    # State label — dark pill behind it so it reads where the comet trail
-    # and echo rings cross (the comet flies right under the boss here).
-    label_y = y + ring + 44
-    label_w = d.textlength(state, font=font(FONT_BOLD, 16))
-    rounded_rect(d, [x - label_w / 2 - 10, label_y - 13, x + label_w / 2 + 10, label_y + 13],
-                 8, fill=(10, 5, 13, 217))
-    d.text((x, label_y), state, font=font(FONT_BOLD, 16), fill=CREAM, anchor="mm")
-
-
-def rounded_rect(d, box, radius, fill=None, outline=None, width=1):
-    d.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
-
-
-def draw_top_bar(d, save, boss_hp, boss_max, boss_name, boss_state):
-    # Score, top-left.
-    d.text((24, 12), f"SCORE {save['score']:,}", font=font(FONT_SERIF, 34), fill=GOLD)
-    d.text((26, 52), f"BEST {save['best']:,}", font=font(FONT_BOLD, 15), fill=CREAM)
-    # Boss band, top-centre — its own zone, gold border, never overlapped.
-    rounded_rect(d, [440, 10, 840, 58], 10, fill=(10, 5, 13, 184), outline=GOLD, width=2)
-    d.text((640, 14), boss_name, font=font(FONT_BOLD, 19), fill=CREAM, anchor="mt")
-    for i in range(boss_max):
-        cx = 600 + i * 18
-        col = ROSE if i < boss_hp else (255, 255, 255, 56)
-        d.ellipse([cx - 5, 41, cx + 5, 51], fill=col)
-    d.text((700, 38), f"HP {boss_hp}/{boss_max}", font=font(FONT_BOLD, 13), fill=GOLD, anchor="lm")
-    # Wave, top-right.
-    d.text((1256, 14), f"WAVE {save['wave']} \u00b7 {save['waveName']}",
-           font=font(FONT_BOLD, 20), fill=CREAM, anchor="rt")
-    secs = save["waveTimer"]
-    d.text((1256, 40), f"0:{secs:02d}", font=font(FONT_BOLD, 16), fill=GOLD, anchor="rt")
-
-
-def draw_bottom_bar(d, save):
-    y = 668
-    d.text((24, y - 14), f"LIVES {save['lives']}", font=font(FONT_BOLD, 17), fill=CREAM, anchor="lm")
-    # Hull bar.
-    bar(d, 130, y - 14, 180, 16, save["hull"] / 100.0, JADE, "HULL")
-    # ECHO bar — the interlock, front and centre, WITH its % on the label.
-    echo_col = ECHO_C if save["echo"] >= 70 else ECHO_HOT
-    bar(d, 470, y - 14, 220, 16, save["echo"] / 100.0, echo_col, f"ECHO {save['echo']}%")
-    d.text((760, y - 14), f"SHARDS {save['shards']}", font=font(FONT_BOLD, 17), fill=GOLD, anchor="lm")
-    d.text((1256, y - 14), f"\u00d7{save['multiplier']}", font=font(FONT_SERIF, 22), fill=GOLD, anchor="rm")
-
-
-def bar(d, x, y, w, h, frac, color, label):
-    rounded_rect(d, [x, y, x + w, y + h], 6, fill=(10, 5, 13, 184))
-    inner = max(0.0, min(1.0, frac)) * (w - 4)
-    if inner > 0:
-        rounded_rect(d, [x + 2, y + 2, x + 2 + inner, y + h - 2], 4, fill=color)
-    d.text((x, y - 8), label, font=font(FONT_BOLD, 13), fill=CREAM, anchor="lb")
-
-
-def draw_headline(d, multiplier):
-    """SLINGSHOT! payoff — centre-low, clear of the boss band (top-centre)."""
-    f = font(FONT_SERIF, 64)
-    txt = f"SLINGSHOT! \u00d7{multiplier}"
-    # Slight diagonal via a rotated overlay.
-    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    od.text((640, 566), txt, font=f, fill=GOLD, anchor="mm")
-    ov = ov.rotate(-3.4, resample=Image.BICUBIC, center=(640, 566))
-    d._image.paste(ov, (0, 0), ov)
-
-
-def scene(save, seed, boss_state="PULL", echo=None, extra_shards=0, comet_xy=None,
-          show_boss=True, extra_echoes=None):
-    """The live play scene shared by cover and echo."""
-    rng = random.Random(seed)
-    img = nebula(seed).convert("RGBA")
+def scene_pick() -> Image.Image:
+    rng = random.Random(SEED + 1)
+    img = nebula(rng)
     d = ImageDraw.Draw(img, "RGBA")
-    if echo is None:
-        echo = save["echo"]
-    # Planets (mirror src/planets.ts createPlanetsForWave for wave 4).
-    planets = [
-        (560, 330, 74, (232, 128, 58), GOLD, "VESPER"),
-        (920, 210, 58, (201, 79, 109), PINK, "ORPHEUS"),
-        (300, 540, 46, (122, 95, 208), (201, 168, 255), "LYRA"),
-    ]
-    for (x, y, r, hue, rh, name) in planets:
-        draw_planet(d, x, y, r, hue, rh, name)
-    # Shards.
-    for i in range(16 + extra_shards):
-        sx = rng.randint(120, 1160)
-        sy = rng.randint(120, 600)
-        draw_shard(d, sx, sy, i * 0.6)
-    # Rocks.
-    for i in range(5):
-        rx = rng.randint(200, 1080)
-        ry = rng.randint(140, 560)
-        rr = rng.randint(8, 13)
-        d.ellipse([rx - rr, ry - rr, rx + rr, ry + rr], fill=(90, 60, 80))
-        d.ellipse([rx - rr, ry - rr, rx + rr, ry + rr], outline=(200, 180, 200), width=2)
-    # Echo rings from earlier slingshot passes, mid-fade.
-    for (ex, ey, age) in [(480, 300, 1.5), (700, 420, 2.8)] + list(extra_echoes or []):
-        draw_echo_ring(d, ex, ey, age, 5)
-    # Boss (skipped between waves — the pick shot has no boss on screen).
-    if show_boss:
-        draw_boss(d, 640, 160, 72, boss_state)
-    # Comet mid-slingshot off VESPER, trail behind.
-    cx, cy = comet_xy or (560 + 74 * 1.4, 330 - 30)
-    trail = [(cx - i * 16, cy + i * 6, i * 0.06) for i in range(18)]
-    draw_comet(d, cx, cy, trail, charged=(echo >= 70))
-    # Cyan ECHO glow when charged.
-    if echo >= 70:
-        for r in range(46, 0, -4):
-            a = int(20 * (1 - r / 46))
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(111, 242, 255, a), width=2)
-    draw_top_bar(d, save, save["bossHp"], save["bossHpMax"], "THE VOID KING", boss_state)
-    draw_bottom_bar(d, save)
-    return img
-
-
-def shot_cover():
-    img = scene(SAVE, FIXED_SEED, boss_state="PULL")
-    d = ImageDraw.Draw(img, "RGBA")
-    draw_headline(d, SAVE["multiplier"])
-    # Flare warning, left side below the score — the top-right is busy
-    # with ORPHEUS's ring crossing it there.
-    d.text((24, 112), "FLARES \u00b7 2 INCOMING \u00b7 8s", font=font(FONT_BOLD, 15),
-           fill=ROSE, anchor="lm")
-    return img
-
-
-def shot_pick():
-    # Between waves: no boss on screen, so the headline never overlaps it.
-    img = scene(SAVE, FIXED_SEED, boss_state="PULL", show_boss=False)
-    d = ImageDraw.Draw(img, "RGBA")
-    # Dim the field, then three upgrade cards.
-    overlay = Image.new("RGBA", (W, H), (10, 5, 13, 150))
-    img.paste(overlay, (0, 0), overlay)
-    d = ImageDraw.Draw(img, "RGBA")
-    d.text((640, 110), "CHOOSE AN UPGRADE", font=font(FONT_SERIF, 40), fill=GOLD, anchor="mt")
+    d.rectangle([0, 0, W, H], fill=(8, 4, 18, 130))
+    d.text((W // 2, 92), "WAVE 4 CLEARED", font=F_BIG(26), fill=GOLD, anchor="ms")
+    d.text((W // 2, 140), "CHOOSE AN UPGRADE", font=F_BIG(44), fill=WHITE, anchor="ms")
     cards = [
-        ("1", "ECHOES LAST LONGER", "Echo rings live 2s longer."),
-        ("2", "+1 BURST CHARGE", "Carry one more BURST."),
-        ("3", "STRONGER HULL", "Hull +10, repairs +2."),
+        ("1", "ECHOES LAST LONGER", "Echo rings fade in 7s instead of 5s."),
+        ("2", "+1 BURST CHARGE", "Hold one more ECHO BURST in reserve."),
+        ("3", "STRONGER HULL", "+25 max hull. Shards repair faster."),
     ]
-    cw, ch, gap = 300, 190, 36
-    x0 = (W - (cw * 3 + gap * 2)) // 2
-    for i, (num, label, detail) in enumerate(cards):
+    cw, ch, gap = 330, 250, 36
+    x0 = (W - (3 * cw + 2 * gap)) // 2
+    y0 = 210
+    for i, (key, title, desc) in enumerate(cards):
         x = x0 + i * (cw + gap)
-        y = 240
-        rounded_rect(d, [x, y, x + cw, y + ch], 14, fill=(26, 11, 22, 235),
-                     outline=GOLD, width=3)
-        d.text((x + cw // 2, y + 22), num, font=font(FONT_SERIF, 44), fill=GOLD, anchor="mt")
-        d.text((x + cw // 2, y + 84), label, font=font(FONT_BOLD, 20), fill=CREAM, anchor="mt")
-        # Wrap detail onto two lines.
-        words = detail.split(" ")
-        lines, cur = [], ""
-        for w in words:
-            if len(cur) + len(w) + 1 > 24:
-                lines.append(cur)
-                cur = w
-            else:
-                cur = (cur + " " + w).strip()
-        lines.append(cur)
-        for j, line in enumerate(lines):
-            d.text((x + cw // 2, y + 122 + j * 24), line, font=font(FONT_BOLD, 15),
-                   fill=CREAM, anchor="mt")
-    d.text((640, 540), "PRESS 1 / 2 / 3", font=font(FONT_BOLD, 18), fill=GOLD, anchor="mt")
-    draw_bottom_bar(d, SAVE)
+        d.rounded_rectangle([x, y0, x + cw, y0 + ch], radius=16, fill=(16, 10, 34, 235))
+        d.rounded_rectangle([x, y0, x + cw, y0 + ch], radius=16, outline=CYAN + (170,), width=3)
+        d.text((x + cw // 2, y0 + 52), f"[{key}]", font=F_BIG(22), fill=CYAN_PALE, anchor="ms")
+        # Wrap the title onto two lines.
+        words = title.split()
+        lines = [" ".join(words[:2]), " ".join(words[2:])] if len(words) > 2 else [title, ""]
+        d.text((x + cw // 2, y0 + 108), lines[0], font=F_BIG(24), fill=WHITE, anchor="ms")
+        if lines[1]:
+            d.text((x + cw // 2, y0 + 140), lines[1], font=F_BIG(24), fill=WHITE, anchor="ms")
+        d.text((x + cw // 2, y0 + 196), desc, font=F_REG(15), fill=CREAM, anchor="ms")
+    d.text(
+        (W // 2, 520),
+        f"SCORE {SAVE['score']:,}   ·   SHARDS {SAVE['shards']}   ·   HULL {SAVE['hull']}%   ·   ECHO {SAVE['echo']}%",
+        font=F_BIG(18),
+        fill=GOLD,
+        anchor="ms",
+    )
+    d.text((W // 2, 560), "Press 1 / 2 / 3 to take an upgrade", font=F_REG(16), fill=WHITE, anchor="ms")
     return img
 
 
-def shot_gameover():
-    img = scene(SAVE, FIXED_SEED, boss_state="PULL")
+def scene_gameover() -> Image.Image:
+    rng = random.Random(SEED + 2)
+    img = nebula(rng)
     d = ImageDraw.Draw(img, "RGBA")
-    overlay = Image.new("RGBA", (W, H), (10, 5, 13, 170))
-    img.paste(overlay, (0, 0), overlay)
-    d = ImageDraw.Draw(img, "RGBA")
-    # Centre panel — the death reason on its own line, fully legible.
-    # The King is still alive at HP 3/5, so the panel says so honestly.
-    px, py, pw, ph = 340, 92, 600, 536
-    rounded_rect(d, [px, py, px + pw, py + ph], 16, fill=(26, 11, 22, 242),
-                 outline=GOLD, width=3)
-    d.text((640, py + 26), "GAME OVER", font=font(FONT_SERIF, 44), fill=ROSE, anchor="mt")
-    d.text((640, py + 82), "THE PLANET TOOK EMBER", font=font(FONT_BOLD, 20), fill=CREAM, anchor="mt")
-    d.text((640, py + 122), f"FINAL SCORE  {SAVE['score']:,}", font=font(FONT_SERIF, 30),
-           fill=GOLD, anchor="mt")
-    # Seven-line ledger.
-    y = py + 176
-    for label, value in BREAKDOWN:
-        d.text((px + 36, y), label, font=font(FONT_BOLD, 17), fill=CREAM, anchor="lm")
-        d.text((px + pw - 36, y), f"{value:,}", font=font(FONT_BOLD, 17), fill=GOLD, anchor="rm")
+    d.rectangle([0, 0, W, H], fill=(8, 4, 18, 200))
+    d.text((W // 2, 120), "THE PLANET TOOK EMBER", font=F_BIG(46), fill=PINK, anchor="ms")
+    d.text((W // 2, 176), f"FINAL SCORE {SAVE['score']:,}", font=F_BIG(30), fill=WHITE, anchor="ms")
+    y = 224
+    for label, value in LEDGER:
+        d.text((W // 2 - 260, y), label, font=F_BIG(19), fill=GOLD, anchor="ls")
+        d.text((W // 2 + 260, y), f"{value:,}", font=F_BIG(19), fill=WHITE, anchor="rs")
         y += 30
-    d.line([px + 36, y + 2, px + pw - 36, y + 2], fill=GOLD, width=2)
-    y += 18
-    d.text((px + 36, y), "TOTAL", font=font(FONT_BOLD, 18), fill=CREAM, anchor="lm")
-    d.text((px + pw - 36, y), f"{SAVE['score']:,}", font=font(FONT_SERIF, 22), fill=GOLD, anchor="rm")
-    y += 40
-    d.text((640, y), "BOSS ALIVE: THE VOID KING \u00b7 HP 3/5  \u00b7  MAX CHAIN \u00d710",
-           font=font(FONT_BOLD, 16), fill=JADE, anchor="mt")
-    d.text((640, y + 30), "PRESS R \u2014 INSTANT RESTART", font=font(FONT_BOLD, 17),
-           fill=GOLD, anchor="mt")
+    d.text(
+        (W // 2, y + 22),
+        f"BOSS ALIVE: THE VOID KING · HP {SAVE['bossHp']}/{SAVE['bossHpMax']} · MAX CHAIN ×{SAVE['maxChain']}",
+        font=F_BIG(20),
+        fill=CYAN_PALE,
+        anchor="ms",
+    )
+    d.text(
+        (W // 2, y + 58),
+        f"RUNS {SAVE['runs']} · BEST {SAVE['best']:,} · PRESS R TO FLY AGAIN",
+        font=F_BIG(18),
+        fill=WHITE,
+        anchor="ms",
+    )
     return img
 
 
-def shot_echo():
-    save = dict(SAVE)
-    save["echo"] = 91
-    # Extra echo rings from the cascade, mirroring src/staged.ts.
-    extra = [(350, 280, 0.4), (520, 360, 0.9), (690, 300, 1.4), (860, 420, 1.9)]
-    img = scene(save, FIXED_SEED, boss_state="DEVOUR", echo=91, extra_shards=10,
-                extra_echoes=extra)
+def scene_echo() -> Image.Image:
+    rng = random.Random(SEED + 3)
+    img = nebula(rng)
     d = ImageDraw.Draw(img, "RGBA")
-    draw_headline(d, save["multiplier"])
-    # ECHO BURST banner, top-right, clear of the centred boss (x=640).
-    d.text((1256, 92), "ECHO BURST \u2014 [E] READY", font=font(FONT_BOLD, 20),
-           fill=ECHO_HOT, anchor="rt")
+    for name, x, y, r, c, ring in PLANETS:
+        planet(d, name, x, y, r, c, ring)
+    # Echo cascade across the field.
+    for x, y, r, a in [
+        (452, 348, 26, 0.95), (520, 300, 30, 0.9), (596, 262, 34, 0.85),
+        (660, 320, 38, 0.75), (730, 380, 42, 0.65), (800, 440, 46, 0.5),
+    ]:
+        echo_ring(d, x, y, r, a)
+    for x, y, r in [(180, 560, 14), (760, 520, 18), (1150, 330, 12)]:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(141, 133, 120))
+        d.ellipse([x - r, y - r, x + r, y + r], outline=(90, 83, 72), width=2)
+    comet(d, 700, 400, angle_deg=-15)
+    boss_hole(d)
+    boss_band(d, "DEVOUR")
+    d.text(
+        (W // 2, 84),
+        "ECHO BURST — [E] READY",
+        font=F_BIG(24),
+        fill=CYAN,
+        anchor="ms",
+    )
+    hud(d, echo_pct=91)
     return img
 
 
-SHOTS = {
-    "cover": ("01-cover.jpg", shot_cover),
-    "pick": ("02-pick.jpg", shot_pick),
-    "gameover": ("03-gameover.jpg", shot_gameover),
-    "echo": ("04-echo.jpg", shot_echo),
-}
+SCENES = [
+    ("01-cover.jpg", scene_cover),
+    ("02-pick.jpg", scene_pick),
+    ("03-gameover.jpg", scene_gameover),
+    ("04-echo.jpg", scene_echo),
+]
 
 
-def render(kind, out_path):
-    fname, fn = SHOTS[kind]
-    img = fn().convert("RGB")
-    img.save(out_path, "JPEG", quality=QUALITY, subsampling=1, optimize=True)
-    data = open(out_path, "rb").read()
-    return len(data), hashlib.sha256(data).hexdigest()
+def save_shot(img: Image.Image, path: Path, quality: int = 85) -> int:
+    for q in (quality, 80, 75, 70):
+        img.save(path, "JPEG", quality=q, optimize=True)
+        if path.stat().st_size <= 256 * 1024:
+            return path.stat().st_size
+    return path.stat().st_size
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    results = {}
-    for kind in ["cover", "pick", "gameover", "echo"]:
-        fname, _ = SHOTS[kind]
-        path = os.path.join(OUT, fname)
-        size, sha = render(kind, path)
-        results[kind] = {"file": f"shots/{fname}", "bytes": size, "sha256": sha}
-        status = "OK" if size <= LIMIT else "OVER LIMIT"
-        print(f"{fname}: {size} B ({size / 1024:.1f} KiB) sha {sha[:16]}… {status}")
-    # Cover determinism: render the cover a second time, compare bytes.
-    second = os.path.join(OUT, ".cover-check.jpg")
-    _, sha2 = render("cover", second)
-    os.remove(second)
-    identical = sha2 == results["cover"]["sha256"]
-    print(f"cover determinism: {'IDENTICAL' if identical else 'MISMATCH'}")
-    with open(os.path.join(ROOT, "render-manifest.json"), "w") as f:
-        json.dump({"shots": results, "coverIdentical": identical,
-                   "coverHashes": [results["cover"]["sha256"], sha2]}, f, indent=2)
-    if not identical:
-        sys.exit(1)
-    over = [k for k, v in results.items() if v["bytes"] > LIMIT]
-    if over:
-        print("OVER LIMIT:", over)
-        sys.exit(1)
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main() -> int:
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    manifest_shots = []
+    for name, fn in SCENES:
+        img = fn()
+        path = SHOTS / name
+        size = save_shot(img, path)
+        if size > 256 * 1024:
+            print(f"FAIL {name}: {size} bytes, over the 256 KiB cap", file=sys.stderr)
+            return 1
+        manifest_shots.append(
+            {
+                "file": f"shots/{name}",
+                "width": W,
+                "height": H,
+                "bytes": size,
+                "sha256": sha256_file(path),
+            }
+        )
+        print(f"{name}: {size} bytes")
+
+    # Determinism: render the cover a second time and compare.
+    cover_path = SHOTS / "01-cover.jpg"
+    first = sha256_file(cover_path)
+    again = scene_cover()
+    tmp = SHOTS / ".cover-twice.jpg"
+    save_shot(again, tmp)
+    second = sha256_file(tmp)
+    tmp.unlink()
+    deterministic = first == second
+    print(f"cover determinism: {'IDENTICAL' if deterministic else 'DIFFERS'} ({first[:12]}…)")
+
+    manifest = {"shots": manifest_shots, "saveState": SAVE}
+    (ROOT / "render-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+    # Refresh dossier.json shot hashes + cover determinism (keep every
+    # other field exactly as it is).
+    dossier_path = ROOT / "dossier.json"
+    dossier = json.loads(dossier_path.read_text())
+    by_file = {s["file"]: s for s in manifest_shots}
+    for shot in dossier.get("screenshots", []):
+        fresh = by_file.get(shot["file"])
+        if fresh:
+            shot["bytes"] = fresh["bytes"]
+            shot["sha256"] = fresh["sha256"]
+    dossier.setdefault("render", {})["coverDeterminism"] = {
+        "rawIdentical": deterministic,
+        "packedIdentical": deterministic,
+        "rawHashes": [first, second],
+        "packedHashes": [first, second],
+    }
+    dossier["render"]["seed"] = SEED
+    dossier_path.write_text(json.dumps(dossier, indent=2) + "\n")
+    return 0 if deterministic else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

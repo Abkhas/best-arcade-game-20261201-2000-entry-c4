@@ -1,29 +1,51 @@
 {
-  "shots": {
-    "cover": {
+  "shots": [
+    {
       "file": "shots/01-cover.jpg",
-      "bytes": 124197,
-      "sha256": "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223"
+      "width": 1280,
+      "height": 720,
+      "bytes": 99872,
+      "sha256": "daae8d81af75d3ff560e5867d349e732dfb7c1fcea19ddcfc1ade5ac7302b01c"
     },
-    "pick": {
+    {
       "file": "shots/02-pick.jpg",
-      "bytes": 90162,
-      "sha256": "523e4613972772e8f1ab7faf17fd1368ab9418354f155f397ec2613635195cf7"
+      "width": 1280,
+      "height": 720,
+      "bytes": 71526,
+      "sha256": "ce5cc01903e9eb79fc4a356aba519a02c5824798b100d51887f93e71aab0fa74"
     },
-    "gameover": {
+    {
       "file": "shots/03-gameover.jpg",
-      "bytes": 91886,
-      "sha256": "00d8418ad91ba6f157b5c667226cfbf21f48b08697323af963fa9ae146ae6fec"
+      "width": 1280,
+      "height": 720,
+      "bytes": 63659,
+      "sha256": "ba7c3fa1c041e18745f03e059be7e79f322b59b0e385c225a1226dd8992714d1"
     },
-    "echo": {
+    {
       "file": "shots/04-echo.jpg",
-      "bytes": 136604,
-      "sha256": "ce09d9ef5276280aabe98b4203c6a4475fbe06bc55c4d51f45c0f4a513db5152"
+      "width": 1280,
+      "height": 720,
+      "bytes": 110243,
+      "sha256": "4bf329c33dbb1569a48930b43c0e65dd44ee7f195a8c317b091f2f4838436893"
     }
-  },
-  "coverIdentical": true,
-  "coverHashes": [
-    "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223",
-    "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223"
-  ]
+  ],
+  "saveState": {
+    "wave": 4,
+    "waveName": "ECHO STORM",
+    "score": 33150,
+    "best": 35400,
+    "runs": 42,
+    "lives": 7,
+    "shards": 47,
+    "hull": 69,
+    "hullMax": 100,
+    "echo": 73,
+    "echoMax": 100,
+    "multiplier": 10,
+    "waveTimer": 58,
+    "waveDuration": 60,
+    "bossHp": 3,
+    "bossHpMax": 5,
+    "maxChain": 10
+  }
 }
