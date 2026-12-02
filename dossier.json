@@ -1,0 +1,224 @@
+{
+  "title": "VOIDSLING V",
+  "bounty": "best-arcade-game-20261201-2000",
+  "entry": "main.ts",
+  "pitch": "EMBER returns — and the slingshot itself leaves ECHO rings now. Skim a planet gravity ring for speed and chain multiplier, but every close pass drops a fading echo ring and charges the ECHO meter. Fly back through your own echo to re-fire a mini-slingshot — and spend them all with E to clear the rocks, at the price of the chain and 6 hull.",
+  "coverRule": "SLINGSHOT THE PLANETS — THE CLOSER, THE FASTER. EAT THE SHARDS. RIDE THE ECHO. DON'T TOUCH THE DARK.",
+  "controls": {
+    "fly": "Arrow keys / WASD — thrust and steer",
+    "burst": "B — spend 10 shards to clear void rocks in a radius",
+    "orbitLock": "O — spend 5 shards to lock orbit and bank 20 shards for the next wave",
+    "echoBurst": "E — spend every live echo to clear rocks near them, 400 score per rock; resets the chain to x1 and costs 6 hull",
+    "restart": "R — instant restart",
+    "choose": "1 / 2 / 3 — take an upgrade between waves"
+  },
+  "mechanics": {
+    "slingshot": "Gravity rings accelerate EMBER along its heading; chain multiplier (max x16) rides the tail.",
+    "echo": "Second resource. Slingshot passes leave echo rings and charge 10–25 ECHO (razor edge = most); echoes fade in 5s and ECHO decays 3/s when not chaining. Flying through an echo re-fires a mini-slingshot for bonus score and +1 multiplier. [E] ECHO BURST (needs 1 echo) clears rocks near every echo for 400 each, but resets the chain to x1 and burns 6 hull.",
+    "hull": "Fourth vital. Shards repair hull; rocks, flares, and boss debris damage it.",
+    "burst": "Spends 10 shards, clears rocks in 210px, cracks the Void King event horizon.",
+    "orbitLock": "Spends 5 shards, invulnerable orbit for 2.4s, harvests 20 shards next wave.",
+    "boss": {
+      "name": "THE VOID KING",
+      "hp": "3/5 in the event-horizon ring",
+      "states": [
+        "PULL",
+        "SPIN",
+        "DEVOUR"
+      ],
+      "notes": "PULL drags EMBER inward; SPIN sweeps a debris ring; DEVOUR launches 12 rocks at once."
+    },
+    "flares": "Solar flares telegraph with a countdown and fire an expanding corona ring."
+  },
+  "waves": [
+    "DRIFT",
+    "SHOWER",
+    "THE KING",
+    "ECHO STORM",
+    "ROCK STORM",
+    "FLARE RUN",
+    "STARFALL",
+    "THE KING RETURNS",
+    "DAWN"
+  ],
+  "scoreBreakdown": [
+    {
+      "label": "SLINGSHOT CHAIN",
+      "value": 11200
+    },
+    {
+      "label": "STAR SHARDS",
+      "value": 7850
+    },
+    {
+      "label": "ECHO BURSTS",
+      "value": 5100
+    },
+    {
+      "label": "WAVE CLEARS",
+      "value": 3600
+    },
+    {
+      "label": "BOSS DAMAGE",
+      "value": 2900
+    },
+    {
+      "label": "FLARE DODGES",
+      "value": 1700
+    },
+    {
+      "label": "ORBIT HARVESTS",
+      "value": 800
+    }
+  ],
+  "saveState": {
+    "wave": 4,
+    "waveName": "ECHO STORM",
+    "score": 33150,
+    "best": 35400,
+    "runs": 42,
+    "lives": 7,
+    "shards": 47,
+    "hull": 69,
+    "hullMax": 100,
+    "echo": 73,
+    "echoMax": 100,
+    "multiplier": 10,
+    "waveTimer": 58,
+    "waveDuration": 60,
+    "bossHp": 3,
+    "bossHpMax": 5,
+    "maxChain": 10
+  },
+  "screenshots": [
+    {
+      "file": "shots/01-cover.jpg",
+      "label": "cover",
+      "width": 1280,
+      "height": 720,
+      "bytes": 124197,
+      "sha256": "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223",
+      "note": "Live play moment, wave 4. EMBER mid-slingshot off VESPER, x10 on the tail, THE VOID KING above, echo rings on the field, ECHO 73%.",
+      "saveState": {
+        "wave": 4,
+        "waveName": "ECHO STORM",
+        "score": 33150,
+        "best": 35400,
+        "runs": 42,
+        "lives": 7,
+        "shards": 47,
+        "hull": 69,
+        "hullMax": 100,
+        "echo": 73,
+        "echoMax": 100,
+        "multiplier": 10,
+        "waveTimer": 58,
+        "waveDuration": 60,
+        "bossHp": 3,
+        "bossHpMax": 5,
+        "maxChain": 10
+      }
+    },
+    {
+      "file": "shots/02-pick.jpg",
+      "label": "pick",
+      "width": 1280,
+      "height": 720,
+      "bytes": 90162,
+      "sha256": "523e4613972772e8f1ab7faf17fd1368ab9418354f155f397ec2613635195cf7",
+      "note": "Between waves. Pick one of three: ECHOES LAST LONGER / +1 BURST CHARGE / STRONGER HULL.",
+      "saveState": {
+        "wave": 4,
+        "waveName": "ECHO STORM",
+        "score": 33150,
+        "best": 35400,
+        "runs": 42,
+        "lives": 7,
+        "shards": 47,
+        "hull": 69,
+        "hullMax": 100,
+        "echo": 73,
+        "echoMax": 100,
+        "multiplier": 10,
+        "waveTimer": 58,
+        "waveDuration": 60,
+        "bossHp": 3,
+        "bossHpMax": 5,
+        "maxChain": 10
+      }
+    },
+    {
+      "file": "shots/03-gameover.jpg",
+      "label": "gameover",
+      "width": 1280,
+      "height": 720,
+      "bytes": 91886,
+      "sha256": "00d8418ad91ba6f157b5c667226cfbf21f48b08697323af963fa9ae146ae6fec",
+      "note": "Final score 33,150 with the seven-line run ledger, boss alive at HP 3/5, max chain x10, instant restart. Death reason on its own line.",
+      "saveState": {
+        "wave": 4,
+        "waveName": "ECHO STORM",
+        "score": 33150,
+        "best": 35400,
+        "runs": 42,
+        "lives": 7,
+        "shards": 47,
+        "hull": 69,
+        "hullMax": 100,
+        "echo": 73,
+        "echoMax": 100,
+        "multiplier": 10,
+        "waveTimer": 58,
+        "waveDuration": 60,
+        "bossHp": 3,
+        "bossHpMax": 5,
+        "maxChain": 10
+      }
+    },
+    {
+      "file": "shots/04-echo.jpg",
+      "label": "echo",
+      "width": 1280,
+      "height": 720,
+      "bytes": 136604,
+      "sha256": "ce09d9ef5276280aabe98b4203c6a4475fbe06bc55c4d51f45c0f4a513db5152",
+      "note": "ECHO BURST moment, wave 4: charge at 91%, echo cascade across the field, THE VOID KING mid-DEVOUR, cyan ECHO glow around EMBER.",
+      "saveState": {
+        "wave": 4,
+        "waveName": "ECHO STORM",
+        "score": 33150,
+        "best": 35400,
+        "runs": 42,
+        "lives": 7,
+        "shards": 47,
+        "hull": 69,
+        "hullMax": 100,
+        "echo": 73,
+        "echoMax": 100,
+        "multiplier": 10,
+        "waveTimer": 58,
+        "waveDuration": 60,
+        "bossHp": 3,
+        "bossHpMax": 5,
+        "maxChain": 10
+      }
+    }
+  ],
+  "render": {
+    "engine": "Canvas 2D, authored TypeScript, esbuild bundle; shots drawn with Pillow mirroring the Canvas layout",
+    "viewport": "1280x720",
+    "seed": 1583573103,
+    "coverDeterminism": {
+      "rawIdentical": true,
+      "packedIdentical": true,
+      "rawHashes": [
+        "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223",
+        "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223"
+      ],
+      "packedHashes": [
+        "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223",
+        "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223"
+      ]
+    }
+  }
+}

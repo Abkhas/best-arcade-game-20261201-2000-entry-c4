@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOIDSLING V — EMBER rides the ECHO</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0a050d; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #wrap { position: relative; width: 1280px; height: 720px; }
+  canvas { display: block; width: 1280px; height: 720px; background: #0a050d; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: 8px; text-align: center;
+    color: #fff3dd; font: 14px "Trebuchet MS", sans-serif; opacity: 0.75;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <div id="hint">Arrows / WASD fly &nbsp;·&nbsp; B BURST (10 shards) &nbsp;·&nbsp; O ORBIT LOCK (5 shards) &nbsp;·&nbsp; E ECHO BURST (echoes) &nbsp;·&nbsp; R restart &nbsp;·&nbsp; Close passes leave echo rings</div>
+</div>
+<script src="dist/voidsling5.js"></script>
+</body>
+</html>

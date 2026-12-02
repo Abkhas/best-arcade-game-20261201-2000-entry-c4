@@ -1,0 +1,99 @@
+{
+  "project": "VOIDSLING V",
+  "bounty": "best-arcade-game-20261201-2000",
+  "result": "8/8 PASS",
+  "passed": 8,
+  "total": 8,
+  "pass": true,
+  "checks": [
+    {
+      "id": 1,
+      "label": "main.ts is the authored root entry (header, named constants, helper, dossier copy)",
+      "pass": true,
+      "detail": "header, FIXED_STEP / MAX_FRAME constants, clamp() helper, browser boot, Node checks branch, dossier copy"
+    },
+    {
+      "id": 2,
+      "label": "source split into single-job modules and bundled",
+      "pass": true,
+      "detail": "10 simulation/render modules; dist/voidsling5.js 38 KiB"
+    },
+    {
+      "id": 3,
+      "label": "exactly four screenshots, each <= 256 KiB at 1280x720",
+      "pass": true,
+      "detail": "01-cover.jpg 1280x720 121.3 KiB · 02-pick.jpg 1280x720 88.0 KiB · 03-gameover.jpg 1280x720 89.7 KiB · 04-echo.jpg 1280x720 133.4 KiB"
+    },
+    {
+      "id": 4,
+      "label": "cover render is byte-identical across two independent fixed-seed renders",
+      "pass": true,
+      "detail": "cover e220dd335d8d82da…"
+    },
+    {
+      "id": 5,
+      "label": "dossier + all four shots share WAVE 4 / 33,150 / 42 runs / 7 lives / 47 shards / 69% hull / 73% ECHO / x10",
+      "pass": true,
+      "detail": "wave 4 · score 33150 · best 35400 · runs 42 · lives 7 · shards 47 · hull 69% · echo 73% · x10"
+    },
+    {
+      "id": 6,
+      "label": "seven-line run ledger sums exactly to 33,150",
+      "pass": true,
+      "detail": "SLINGSHOT CHAIN 11200 · STAR SHARDS 7850 · ECHO BURSTS 5100 · WAVE CLEARS 3600 · BOSS DAMAGE 2900 · FLARE DODGES 1700 · ORBIT HARVESTS 800 = 33150"
+    },
+    {
+      "id": 7,
+      "label": "nine named waves, boss state machine, x16 cap, ECHO interlock, cover rule and game-over lines present",
+      "pass": true,
+      "detail": "DRIFT / SHOWER / THE KING / ECHO STORM / ROCK STORM / FLARE RUN / STARFALL / THE KING RETURNS / DAWN · PULL → SPIN → DEVOUR · max chain x16 · ECHO rings on slingshots, fade, burst clears rocks · planet death line"
+    },
+    {
+      "id": 8,
+      "label": "dossier + manifest cover all four shots at 1280x720 and the page loads the bundle",
+      "pass": true,
+      "detail": "dossier 4 shots · manifest 4 shots"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "shots/01-cover.jpg",
+      "bytes": 124197,
+      "sha256": "e220dd335d8d82da4367ba64e05961f054d132066672f52ea8206770ea384223"
+    },
+    {
+      "file": "shots/02-pick.jpg",
+      "bytes": 90162,
+      "sha256": "523e4613972772e8f1ab7faf17fd1368ab9418354f155f397ec2613635195cf7"
+    },
+    {
+      "file": "shots/03-gameover.jpg",
+      "bytes": 91886,
+      "sha256": "00d8418ad91ba6f157b5c667226cfbf21f48b08697323af963fa9ae146ae6fec"
+    },
+    {
+      "file": "shots/04-echo.jpg",
+      "bytes": 136604,
+      "sha256": "ce09d9ef5276280aabe98b4203c6a4475fbe06bc55c4d51f45c0f4a513db5152"
+    }
+  ],
+  "saveState": {
+    "wave": 4,
+    "waveName": "ECHO STORM",
+    "score": 33150,
+    "best": 35400,
+    "runs": 42,
+    "lives": 7,
+    "shards": 47,
+    "hull": 69,
+    "hullMax": 100,
+    "echo": 73,
+    "echoMax": 100,
+    "multiplier": 10,
+    "waveTimer": 58,
+    "waveDuration": 60,
+    "bossHp": 3,
+    "bossHpMax": 5,
+    "maxChain": 10
+  }
+}
